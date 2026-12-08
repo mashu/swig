@@ -76,7 +76,7 @@ jobs:
             label: macOS Intel
             artifact: swig-aligner-macos-x64
             binary: swig
-          - os: macos-14
+          - os: macos-15
             label: macOS Apple silicon
             artifact: swig-aligner-macos-arm64
             binary: swig
@@ -162,7 +162,7 @@ jobs:
             label: macOS Intel
             artifact: swig-cli-macos-x64
             aligner: swig-aligner-macos-x64
-          - os: macos-14
+          - os: macos-15
             target: bun-darwin-arm64
             label: macOS Apple silicon
             artifact: swig-cli-macos-arm64
