@@ -1,3 +1,5 @@
+import { anchorVRegions, codonConsistentVCuts, cys23AtFwr1End, snapVCutsToCodons } from "./v-region-anchors.ts";
+
 export type GermlineSegment = "V" | "D" | "J" | "C";
 export type GermlineLocus = "IGH" | "IGK" | "IGL" | "TRA" | "TRB" | "TRD" | "TRG";
 
@@ -447,8 +449,12 @@ function imgtVMetadata(rawSequence: string, fields: string[] | null): CompactMet
   const ends = IMGT_V_GAPPED_ENDS.map((end) => gapped.slice(0, end).replace(/[.\-]/g, "").length);
   const anchorEnd = nearestFrameCysEnd(sequence, ends[4], imgtFrame(fields));
   if (anchorEnd && anchorEnd > ends[3]) ends[4] = anchorEnd;
-  const bounds = [0, ends[0], ends[0], ends[1], ends[1], ends[2], ends[2], ends[3], ends[3], ends[4]];
-  const result = compactMetadata(imgtFrame(fields), -1, bounds, SOURCE_IMGT_GAPPED);
+  const grid = [0, ends[0], ends[0], ends[1], ends[1], ends[2], ends[2], ends[3], ends[3], ends[4]];
+  // The fixed columns are the human grid; a record gapped off it (a gap codon
+  // at a non-canonical column) is re-cut on Cys23/Trp41 instead.
+  const anchored = anchorVRegions(sequence, imgtFrame(fields), grid);
+  if (!anchored) return undefined;
+  const result = compactMetadata(imgtFrame(fields), -1, anchored.bounds, SOURCE_IMGT_GAPPED);
   return validateMetadata(result, sequence.length, "V") ? result : undefined;
 }
 
@@ -640,6 +646,18 @@ function matchKind(name: string, templateName: string, fallback: "same_allele" |
   return fallback;
 }
 
+/**
+ * A target whose Cys23 codon is mutated still has its FWR1 end if the
+ * template's Cys23 codon aligns to the three bases before the target's cut,
+ * base for base.
+ */
+function homologousCys23(alignment: Alignment, templateSequence: string, templateFwr1End: number, fwr1End: number): boolean {
+  if (!cys23AtFwr1End(templateSequence, templateFwr1End)) return false;
+  const mapped = mapReferenceCoordinates(alignment, templateSequence.length);
+  const start = mapped[templateFwr1End - 12];
+  return start === fwr1End - 12 && mapped[templateFwr1End - 9] - start === 3;
+}
+
 function transferMetadata(
   name: string,
   sequence: string,
@@ -656,7 +674,7 @@ function transferMetadata(
   for (const group of candidates) {
     const values = group.values ?? nearestTemplates(sequence, groups.remaining, options.nearestCandidates);
     if (!values.length) continue;
-    let selected: { metadata: CompactMetadata; identity: number; template: string; matchKind: "same_allele" | "same_gene" | "nearest" } | undefined;
+    let selected: { metadata: CompactMetadata; identity: number; template: string; matchKind: "same_allele" | "same_gene" | "nearest"; inFrame: boolean } | undefined;
     for (const template of values) {
       const alignment = globalAlignment(sequence, template[1]);
       const named = canonicalGene(template[0]) === canonicalGene(name);
@@ -691,16 +709,40 @@ function transferMetadata(
         continue;
       }
       bounds[9] = anchorEnd;
+      // FWR1 must end 12 nt after the target's own in-frame Cys23 and the
+      // inner cuts must keep its codon frame; a template cut on a shifted grid
+      // is re-cut on Cys23/Trp41 or refused.
+      const anchored = anchorVRegions(sequence, frame, bounds);
+      if (!anchored) {
+        incrementRejection(result, "shifted_v_anchor");
+        continue;
+      }
+      if (anchored.cys23 === undefined && !homologousCys23(alignment, template[1], templateBounds[1], anchored.bounds[1])) {
+        incrementRejection(result, "missing_cys23");
+        continue;
+      }
+      // A candidate whose projection already keeps the codon frame beats one
+      // that has to be snapped to it, whatever their identities.
+      const inFrame = codonConsistentVCuts(anchored.bounds);
+      const cut = snapVCutsToCodons(anchored.bounds);
+      if (cut.some((value, index) => index && value < cut[index - 1]) || [0, 2, 4, 6, 8].some((index) => cut[index + 1] <= cut[index])) {
+        incrementRejection(result, "non_codon_region_cut");
+        continue;
+      }
+      bounds.splice(0, bounds.length, ...cut);
       const metadata = compactMetadata(frame, -1, bounds, SOURCE_TRANSFERRED_IMGT);
       if (!validateMetadata(metadata, sequence.length, "V")) {
         incrementRejection(result, "invalid_projected_metadata");
         continue;
       }
-      if (!selected || alignment.identity > selected.identity) {
-        selected = { metadata, identity: alignment.identity, template: template[0], matchKind: relation };
+      if (!selected || (inFrame && !selected.inFrame) || (inFrame === selected.inFrame && alignment.identity > selected.identity)) {
+        selected = { metadata, identity: alignment.identity, template: template[0], matchKind: relation, inFrame };
       }
     }
-    if (selected) return { ...result, ...selected };
+    if (selected) {
+      const { inFrame: _inFrame, ...chosen } = selected;
+      return { ...result, ...chosen };
+    }
   }
   if (!result.attemptedCandidates) incrementRejection(result, "no_annotated_template_candidates");
   return result;

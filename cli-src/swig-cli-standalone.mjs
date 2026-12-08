@@ -6,7 +6,7 @@
 // native aligner (staged by the release workflow, or locally by
 // scripts/stage-native-aligner.mjs); swig-cli extracts it to the user cache and
 // runs it, and keeps the WebAssembly module as the fallback.
-import referencePackPath from "../public/references/imgt-202632-7-swig-0.7.json.gz" with { type: "file" };
+import referencePackPath from "../public/references/imgt-202632-7-swig-0.8.json.gz" with { type: "file" };
 import wasmPath from "../public/swig.wasm" with { type: "file" };
 import nativeAlignerPath from "../native/swig" with { type: "file" };
 import { runCli } from "./swig-cli.mjs";

@@ -11,7 +11,7 @@ Swig includes a compact reference pack derived from the official
 
 - source release: `202632-7`
 - source retrieved: `2026-08-08`
-- bundled files: `public/references/imgt-202632-7-swig-0.7.json.gz` and the
+- bundled files: `public/references/imgt-202632-7-swig-0.8.json.gz` and the
   identical CLI asset `cli/assets/imgt-reference-pack.json.gz`
 
 Copyright © 1995-2026 IMGT®, the international ImMunoGeneTics information

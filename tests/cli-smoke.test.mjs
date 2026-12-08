@@ -195,7 +195,7 @@ test("CLI prepares local V/J metadata by default and honors the config opt-out",
   const root=resolve(import.meta.dirname,"..");
   const temporary=await mkdtemp(join(root,"tmp-cli-reference-prep-"));
   try{
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const human=pack.species.find((entry)=>entry.name==="Homo sapiens");
     const v=human.loci.IGH.V.find((entry)=>entry[2]?.slice(2,12).every((value)=>value>=0));
     const d=human.loci.IGH.D[0];
@@ -273,7 +273,7 @@ test("--vdj streams assignment-only, IgBLAST-data, and Swig-annotation modes wit
     assert.match(help.stdout,/r_optimized: 4-nt D exact-run floor; a D pays its prior cost/);
     assert.match(help.stdout,/sensitive_d: the same scores with a D twice as likely a priori/);
     assert.doesNotMatch(help.stdout,/--assigner/);
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const human=pack.species.find((entry)=>entry.name==="Homo sapiens");
     const v=human.loci.IGH.V.find((entry)=>entry[2]?.slice(2,12).every((value)=>value>=0));
     const d=human.loci.IGH.D[0];
@@ -430,7 +430,7 @@ test("prepare-reference persists diagnostics and a hash-checked manifest reusabl
   const root=resolve(import.meta.dirname,"..");
   const temporary=await mkdtemp(join(root,"tmp-cli-prepared-reference-"));
   try{
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const human=pack.species.find((entry)=>entry.name==="Homo sapiens");
     const v=human.loci.IGH.V.find((entry)=>entry[2]?.slice(2,12).every((value)=>value>=0));
     const d=human.loci.IGH.D[0];
@@ -469,7 +469,7 @@ test("prepare-reference logs allele-level rejection reasons and can require comp
   const root=resolve(import.meta.dirname,"..");
   const temporary=await mkdtemp(join(root,"tmp-cli-prepared-failure-"));
   try{
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const human=pack.species.find((entry)=>entry.name==="Homo sapiens");
     const j=human.loci.IGH.J.find((entry)=>entry[2]?.[0]>=0&&entry[2]?.[1]>=0);assert.ok(j);
     const vPath=join(temporary,"V.fasta"),jPath=join(temporary,"J.fasta"),prefix=join(temporary,"failed","reference");
@@ -635,7 +635,7 @@ test("--vdj runs the native aligner by default and writes the same AIRR as WebAs
   try{
     const env=nativeAlignerEnvironment(root,join(temporary,"cache"));
     if(!env){t.skip("no native aligner: build engine/ with cargo build --release");return;}
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     // More reads than the engine assigns per batch (16,384), so rows stream back while records are still sent.
     const {reads,references}=syntheticRearrangements(pack,17_500);
     const paths={query:join(temporary,"reads.fasta"),V:join(temporary,"V.fasta"),D:join(temporary,"D.fasta"),J:join(temporary,"J.fasta")};
@@ -678,7 +678,7 @@ test("native and WebAssembly routes name unnamed reads by input position",async(
   try{
     const env=nativeAlignerEnvironment(root,join(temporary,"cache"));
     if(!env){t.skip("no native aligner: build engine/ with cargo build --release");return;}
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const {reads,references}=syntheticRearrangements(pack,1_200);
     // Every third read has no identifier; each WebAssembly worker would otherwise number its own.
     let index=0;
@@ -745,7 +745,7 @@ test("the pipeline annotates FASTA, FASTQ and AIRR datasets identically on both 
     assert.notEqual(required.result.status,0);assert.match(required.result.stderr,/SWIG_CLI_ALIGNER=native: the double-D screen runs only on WebAssembly/);
     // A germline error stops either aligner (no fallback from native), and a WebAssembly pool
     // whose workers fail to start still lets the process exit.
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const badV=join(temporary,"bad-V.fasta");
     await writeFile(badV,`>IGHV-empty\n${syntheticRearrangements(pack,1).references.V}`);
     for(const aligner of ["auto","wasm"]){
@@ -764,7 +764,7 @@ test("an unusable native aligner falls back to WebAssembly unless --aligner nati
     const fake=join(temporary,"swig");await writeFile(fake,"#!/bin/sh\necho 'swig 0.0.0'\n");await chmod(fake,0o755);
     const env={...process.env,SWIG_CLI_CACHE_DIR:join(temporary,"cache"),SWIG_CLI_ALIGNER_PATH:fake};delete env.SWIG_CLI_ALIGNER;
     const fasta=join(root,"tests/fixtures/cli-smoke.fasta");
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const {references}=syntheticRearrangements(pack,1);
     for(const segment of ["V","D","J"])await writeFile(join(temporary,`${segment}.fasta`),references[segment]);
     const args=(aligner)=>["--vdj","--aligner",aligner,"-query",fasta,"-germline_db_V",join(temporary,"V.fasta"),"-germline_db_D",join(temporary,"D.fasta"),"-germline_db_J",join(temporary,"J.fasta"),"--workers","1","-outfmt","19","-out",join(temporary,`${aligner}.tsv`)];
@@ -826,7 +826,7 @@ test("--vdj keeps the locus a custom D's header gives on the default route",asyn
   const temporary=await mkdtemp(join(root,"tmp-cli-custom-d-"));
   try{
     const env=nativeAlignerEnvironment(root,join(temporary,"cache"));
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const human=pack.species.find((entry)=>entry.name==="Homo sapiens");
     const delineated=(allele)=>allele[2]?.slice(2,12).every((value)=>value>=0);
     const trbV=human.loci.TRB.V.filter(delineated).slice(0,6),trdV=human.loci.TRD.V.filter(delineated);
@@ -865,7 +865,7 @@ test("both aligner routes print the aligner's database and run warnings once",as
   const temporary=await mkdtemp(join(root,"tmp-cli-aligner-warnings-"));
   try{
     const env=nativeAlignerEnvironment(root,join(temporary,"cache"));
-    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.7.json.gz"))).toString("utf8"));
+    const pack=JSON.parse(gunzipSync(await readFile(join(root,"public/references/imgt-202632-7-swig-0.8.json.gz"))).toString("utf8"));
     const human=pack.species.find((entry)=>entry.name==="Homo sapiens");
     const paths={query:join(temporary,"reads.fasta")};
     for(const segment of ["V","J","C"]){

@@ -11581,6 +11581,112 @@ function normalizeCliConfig(value) {
 		}
 	};
 }
+const FWR2_LENGTH = 51;
+function positiveModulo$1(value, modulus) {
+	return (value % modulus + modulus) % modulus;
+}
+function isCys(codon) {
+	return codon === "TGT" || codon === "TGC";
+}
+function isTrp(codon) {
+	return codon === "TGG";
+}
+/** Gln44 (IMGT), three codons after Trp41, is as conserved: W-[VYF]-[RQ]-Q. */
+function isGln(codon) {
+	return codon === "CAG" || codon === "CAA";
+}
+/**
+* The in-frame codon passing `test` nearest at or after `predicted`, up to
+* `window` nt 3'. Only 3' moves are searched: an extra gap codon makes the
+* gapped grid cut early, never late.
+*/
+function nextInFrameCodon(sequence, predicted, phase, window, test) {
+	for (let index = Math.max(0, predicted); index <= predicted + window && index + 3 <= sequence.length; index += 1) if (positiveModulo$1(index - phase, 3) === 0 && test(sequence.slice(index, index + 3))) return index;
+}
+/** True when every cut from FWR1 end to CDR2 end lies on a codon boundary of the FWR1 frame. */
+function codonConsistentVCuts(bounds) {
+	const phase = positiveModulo$1(bounds[1], 3);
+	return [
+		bounds[3],
+		bounds[5],
+		bounds[7]
+	].every((cut) => positiveModulo$1(cut, 3) === phase);
+}
+/**
+* Move the CDR1, FWR2 and CDR2 ends to the nearest codon boundary of the
+* FWR1 frame. A projection through an alignment gap that is not a whole
+* codon (or a frameshifted pseudogene) otherwise cuts mid-codon.
+*/
+function snapVCutsToCodons(bounds) {
+	const snapped = [...bounds];
+	for (const index of [
+		3,
+		5,
+		7
+	]) {
+		const offset = positiveModulo$1(snapped[index] - snapped[1], 3);
+		snapped[index] += offset === 1 ? -1 : offset === 2 ? 1 : 0;
+		snapped[index + 1] = snapped[index];
+	}
+	return snapped;
+}
+/** True when the codon 12 nt before `fwr1End` (IMGT 23) is a Cys. */
+function cys23AtFwr1End(sequence, fwr1End) {
+	return fwr1End >= 12 && isCys(sequence.slice(fwr1End - 12, fwr1End - 9));
+}
+/**
+* Check approximate V cuts (`approx`, 10 numbers) against Cys23 and Trp41 of
+* `sequence`, and rebuild them from the anchors when either sits off its cut.
+* `frame` is the 0-based coding frame (-1 if unknown, then the FWR1 cut's phase
+* is used). Returns undefined when the anchors disagree with the cuts and
+* cannot replace them (an anchor missing, or the rebuilt regions impossible).
+* The FWR3 end is returned unchanged; callers place it on Cys104.
+*/
+function anchorVRegions(sequence, frame, approx) {
+	if (approx.length !== 10 || approx.some((value) => !Number.isInteger(value) || value < 0)) return void 0;
+	const phase = frame >= 0 ? frame : positiveModulo$1(approx[1], 3);
+	const cys23 = nextInFrameCodon(sequence, approx[1] - 12, phase, 9, isCys);
+	const fwr1End = cys23 === void 0 ? approx[1] : cys23 + 12;
+	const predictedTrp = approx[3] + (fwr1End - approx[1]) + 6;
+	const trp41 = nextInFrameCodon(sequence, predictedTrp, phase, 9, isTrp);
+	const trp41Checked = trp41 !== void 0 && (trp41 === predictedTrp || fwr1End !== approx[1] || isGln(sequence.slice(trp41 + 9, trp41 + 12))) ? trp41 : void 0;
+	if (cys23 === void 0 && trp41Checked === void 0) return {
+		status: "unanchored",
+		bounds: [...approx]
+	};
+	const cdr1End = trp41Checked === void 0 ? approx[3] : trp41Checked - 6;
+	if (fwr1End === approx[1] && cdr1End === approx[3]) return {
+		status: "canonical",
+		bounds: [...approx],
+		cys23,
+		trp41: trp41Checked
+	};
+	if (cys23 === void 0 || trp41Checked === void 0) return void 0;
+	const cdr1Length = cdr1End - fwr1End;
+	if (cdr1Length < 3 || cdr1Length > 39 || cdr1Length % 3) return void 0;
+	const fwr2End = cdr1End + FWR2_LENGTH;
+	const cdr2End = approx[7] + (cdr1End - approx[3]);
+	const fwr3End = approx[9];
+	const cdr2Length = cdr2End - fwr2End;
+	if (cdr2Length < 3 || cdr2Length > 36 || cdr2Length % 3 || cdr2End >= fwr3End || fwr3End > sequence.length) return void 0;
+	return {
+		status: "repaired",
+		bounds: [
+			approx[0],
+			fwr1End,
+			fwr1End,
+			cdr1End,
+			cdr1End,
+			fwr2End,
+			fwr2End,
+			cdr2End,
+			cdr2End,
+			fwr3End
+		],
+		cys23,
+		trp41: trp41Checked
+	};
+}
 //#endregion
 //#region src/germline-preprocess.ts
 const LOCI = [
@@ -11900,7 +12006,7 @@ function imgtVMetadata(rawSequence, fields) {
 	const ends = IMGT_V_GAPPED_ENDS.map((end) => gapped.slice(0, end).replace(/[.\-]/g, "").length);
 	const anchorEnd = nearestFrameCysEnd(sequence, ends[4], imgtFrame(fields));
 	if (anchorEnd && anchorEnd > ends[3]) ends[4] = anchorEnd;
-	const bounds = [
+	const grid = [
 		0,
 		ends[0],
 		ends[0],
@@ -11912,7 +12018,9 @@ function imgtVMetadata(rawSequence, fields) {
 		ends[3],
 		ends[4]
 	];
-	const result = compactMetadata(imgtFrame(fields), -1, bounds, SOURCE_IMGT_GAPPED);
+	const anchored = anchorVRegions(sequence, imgtFrame(fields), grid);
+	if (!anchored) return void 0;
+	const result = compactMetadata(imgtFrame(fields), -1, anchored.bounds, SOURCE_IMGT_GAPPED);
 	return validateMetadata(result, sequence.length, "V") ? result : void 0;
 }
 function isJAnchor(sequence, index) {
@@ -12065,6 +12173,17 @@ function matchKind(name, templateName, fallback) {
 	if (canonicalGene(templateName) === canonicalGene(name)) return "same_gene";
 	return fallback;
 }
+/**
+* A target whose Cys23 codon is mutated still has its FWR1 end if the
+* template's Cys23 codon aligns to the three bases before the target's cut,
+* base for base.
+*/
+function homologousCys23(alignment, templateSequence, templateFwr1End, fwr1End) {
+	if (!cys23AtFwr1End(templateSequence, templateFwr1End)) return false;
+	const mapped = mapReferenceCoordinates(alignment, templateSequence.length);
+	const start = mapped[templateFwr1End - 12];
+	return start === fwr1End - 12 && mapped[templateFwr1End - 9] - start === 3;
+}
 function transferMetadata(name, sequence, templates, options) {
 	const result = {
 		attemptedCandidates: 0,
@@ -12114,22 +12233,48 @@ function transferMetadata(name, sequence, templates, options) {
 				continue;
 			}
 			bounds[9] = anchorEnd;
+			const anchored = anchorVRegions(sequence, frame, bounds);
+			if (!anchored) {
+				incrementRejection(result, "shifted_v_anchor");
+				continue;
+			}
+			if (anchored.cys23 === void 0 && !homologousCys23(alignment, template[1], templateBounds[1], anchored.bounds[1])) {
+				incrementRejection(result, "missing_cys23");
+				continue;
+			}
+			const inFrame = codonConsistentVCuts(anchored.bounds);
+			const cut = snapVCutsToCodons(anchored.bounds);
+			if (cut.some((value, index) => index && value < cut[index - 1]) || [
+				0,
+				2,
+				4,
+				6,
+				8
+			].some((index) => cut[index + 1] <= cut[index])) {
+				incrementRejection(result, "non_codon_region_cut");
+				continue;
+			}
+			bounds.splice(0, bounds.length, ...cut);
 			const metadata = compactMetadata(frame, -1, bounds, SOURCE_TRANSFERRED_IMGT);
 			if (!validateMetadata(metadata, sequence.length, "V")) {
 				incrementRejection(result, "invalid_projected_metadata");
 				continue;
 			}
-			if (!selected || alignment.identity > selected.identity) selected = {
+			if (!selected || inFrame && !selected.inFrame || inFrame === selected.inFrame && alignment.identity > selected.identity) selected = {
 				metadata,
 				identity: alignment.identity,
 				template: template[0],
-				matchKind: relation
+				matchKind: relation,
+				inFrame
 			};
 		}
-		if (selected) return {
-			...result,
-			...selected
-		};
+		if (selected) {
+			const { inFrame: _inFrame, ...chosen } = selected;
+			return {
+				...result,
+				...chosen
+			};
+		}
 	}
 	if (!result.attemptedCandidates) incrementRejection(result, "no_annotated_template_candidates");
 	return result;
@@ -13409,7 +13554,7 @@ var NativePool = class {
 };
 //#endregion
 //#region cli-src/swig-cli.mjs
-const VERSION = "0.39.7";
+const VERSION = "0.39.8";
 const CLI_STREAM_HIGH_WATER_MARK = 8388608;
 const CLI_GZIP_CHUNK_SIZE = 1048576;
 const CLI_DIRECTORY = dirname(fileURLToPath(import.meta.url));

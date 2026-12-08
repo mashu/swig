@@ -15,7 +15,7 @@ import {
 } from "./vdj-simulator.mjs";
 
 const pack = JSON.parse(
-  zlib.gunzipSync(fs.readFileSync(new URL("../public/references/imgt-202632-7-swig-0.7.json.gz", import.meta.url))),
+  zlib.gunzipSync(fs.readFileSync(new URL("../public/references/imgt-202632-7-swig-0.8.json.gz", import.meta.url))),
 );
 const wasmBytes = fs.readFileSync(new URL("../public/swig.wasm", import.meta.url));
 const encoder = new TextEncoder();
