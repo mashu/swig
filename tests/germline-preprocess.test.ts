@@ -16,6 +16,7 @@ import {
 } from "../src/germline-preprocess.ts";
 import { composeReferenceOverrides, referenceCellKey, segmentAppliesToLocus } from "../src/reference-composition.ts";
 import { germlineTemplateTiers } from "../src/reference-pack.ts";
+import { anchorVRegions } from "../src/v-region-anchors.ts";
 import {
   collectionsFor,
   collectionsForDatabase,
@@ -26,7 +27,7 @@ import {
   REFERENCE_DATABASES,
 } from "../src/reference-catalog.ts";
 
-const pack = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL("../public/references/imgt-202632-7-swig-0.7.json.gz", import.meta.url))).toString());
+const pack = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL("../public/references/imgt-202632-7-swig-0.8.json.gz", import.meta.url))).toString());
 const human = pack.species.find((entry: { name: string }) => entry.name === "Homo sapiens");
 const humanIghV = human.loci.IGH.V as MetadataAllele[];
 const humanIghJ = human.loci.IGH.J as MetadataAllele[];
@@ -444,5 +445,63 @@ test("constant-region FASTA may hold IMGT's IgD constant gene and J-C orphons", 
   for (const [header, segment] of [["IGHD1-1*01", "D"], ["IGHJ4*02", "J"], ["IGLJ1*01", "J"]] as const) {
     assert.throws(() => preprocessGermlineFasta(`>${header}\nACGTACGTACGT\n`, "C", [], ["IGH", "IGL"]), new RegExp(`looks like a ${segment} gene, not a C gene`), header);
     assert.throws(() => prepareIgblastStyleGermlineFasta(`>${header}\nACGTACGTACGT\n`, "C"), new RegExp(`looks like a ${segment} gene, not a C gene`), header);
+  }
+});
+
+// IMGT's rhesus IGHV1-111*01 gaps codon 16 as well as codon 10, off the human
+// grid: the fixed gap columns cut FWR1 at 72 and CDR1 at 93, although Cys23
+// starts at 63 and Trp41 at 105 (IgBLAST: 75, 99, 150, 174).
+const RHESUS_IGHV1_111_GAPPED = "GAGGTCCAGCTGGTACAGTCTGGGGCT...GAGGTGAAGAAGCCT...GGGGCCTCCGTGAAAATCTCCTGCAAGGCTTCT...GGATACACCTTC............ACCGACTACTACCTGCACTGGGTGCGACAGGCTCCTGGAAAAGGGCTTGAGTGGATGGGACGTGTTGATCCTGAA......GATGGTGAAGCAATACACGCACAGAAGTTCCAG...GACAGAGTCACCATCACCAGGGACACGTCTACAGACACAGCCTACATGGAGCTGAGCAGCCTGAGATCTGAGGACACGGCCGTGTATTACTGTGCAACAGA";
+
+function swigMeta(fasta: string): number[] {
+  const match = /SWIGMETA=([\d,\-]+)/.exec(fasta);
+  assert.ok(match, fasta);
+  return match[1].split(",").map(Number);
+}
+
+test("an IMGT-gapped V gapped off the human grid is cut on Cys23 and Trp41", () => {
+  const report = preprocessGermlineFasta(
+    `>X|IGHV1-111*01|Macaca_mulatta|F|V-REGION|1..296|296_nt|1|\n${RHESUS_IGHV1_111_GAPPED}\n`,
+    "V", [], ["IGH"],
+  );
+  assert.deepEqual(swigMeta(report.fasta).slice(2, 12), [0, 75, 75, 99, 99, 150, 150, 174, 174, 288]);
+});
+
+test("a human IMGT-gapped V keeps the grid's cuts", () => {
+  for (const [name, sequence, metadata] of humanIghV.slice(0, 40)) {
+    if (!metadata || metadata[3] < 0) continue;
+    const anchored = anchorVRegions(sequence, metadata[0], metadata.slice(2, 12));
+    assert.ok(anchored && anchored.status !== "repaired", name);
+  }
+});
+
+test("a V transferred from a template cut on a shifted grid ends FWR1 12 nt after its own Cys23", () => {
+  const sequence = RHESUS_IGHV1_111_GAPPED.replace(/\./g, "");
+  // The 0.7 pack's cuts for this allele: one codon early in FWR1, two in CDR1.
+  const shifted: MetadataAllele = ["IGHV1-111*01", sequence, [0, -1, 0, 72, 72, 93, 93, 144, 144, 168, 168, 288, 1]];
+  const target = `${sequence.slice(0, 200)}${sequence[200] === "A" ? "G" : "A"}${sequence.slice(201)}`;
+  const report = preprocessGermlineFasta(`>IGHV1-111*99\n${target}\n`, "V", [shifted], ["IGH"]);
+  assert.equal(report.transferred, 1);
+  assert.deepEqual(swigMeta(report.fasta).slice(2, 12), [0, 75, 75, 99, 99, 150, 150, 174, 174, 288]);
+});
+
+test("a transfer onto a V with neither Cys23 nor a homologous Cys codon is refused", () => {
+  const sequence = RHESUS_IGHV1_111_GAPPED.replace(/\./g, "");
+  const template: MetadataAllele = ["IGHV1-111*01", sequence, [0, -1, 0, 75, 75, 99, 99, 150, 150, 174, 174, 288, 1]];
+  // Delete the Cys23 codon: nothing in the target aligns to it base for base.
+  const target = `${sequence.slice(0, 63)}${sequence.slice(66)}`;
+  const report = preprocessGermlineFasta(`>IGHV1-111*98\n${target}\n`, "V", [template], ["IGH"], { includeDiagnostics: true });
+  assert.equal(report.annotated, 0);
+});
+
+test("the embedded rhesus IGHV ends FWR1 12 nt after Cys23", () => {
+  const rhesus = pack.species.find((entry: { name: string }) => entry.name === "Macaca mulatta");
+  const annotated = (rhesus.loci.IGH.V as MetadataAllele[]).filter((allele) => allele[2] && allele[2][3] >= 0);
+  assert.ok(annotated.length >= 100);
+  for (const [name, sequence, metadata] of annotated) {
+    const isCys = (index: number) => /^TG[TC]$/.test(sequence.slice(index, index + 3));
+    const cys23 = metadata![3] - 12;
+    // An allele whose Cys23 is mutated (IGHV3-162*05: Tyr) took its cut from a relative.
+    assert.ok(isCys(cys23) || ![-9, -6, -3, 3, 6, 9].some((offset) => isCys(cys23 + offset)), name);
   }
 });

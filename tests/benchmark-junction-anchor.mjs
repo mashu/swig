@@ -46,7 +46,7 @@ const JUNCTION_FIELDS = new Set([
   "fwr1_aa", "cdr1_aa", "fwr2_aa", "cdr2_aa", "fwr3_aa", "fwr4_aa", "d_frame",
 ]);
 
-const pack = JSON.parse(gunzipSync(readFileSync(new URL("public/references/imgt-202632-7-swig-0.7.json.gz", root))));
+const pack = JSON.parse(gunzipSync(readFileSync(new URL("public/references/imgt-202632-7-swig-0.8.json.gz", root))));
 
 function writeReferences(directory, species, locus) {
   mkdirSync(directory, { recursive: true });

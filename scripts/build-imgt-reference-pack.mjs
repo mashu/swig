@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 
+import { ANCHORED_MODIFICATION, reanchorPackV } from "./reanchor-reference-pack.mjs";
+
 const [, , inputPath, release, retrieved, outputPath] = process.argv;
 
 if (!inputPath || !release || !retrieved || !outputPath) {
@@ -237,10 +239,15 @@ const pack = {
     terms: "https://www.imgt.org/about/termsofuse.php",
     attribution: "IMGT®, the international ImMunoGeneTics information system®, https://www.imgt.org/, Institute of Human Genetics, Université de Montpellier and CNRS.",
     modified: true,
-    modifications: "Selected and reorganized IG/TR V/D/J/C records; normalized and ungapped nucleotide sequences; selected one source sequence per allele identifier; derived compact V/J coordinate metadata; joined selected coding IGH/TR constant exons; omitted membrane-only and untranslated constant exons; serialized as Swig-specific compressed JSON.",
+    modifications: `Selected and reorganized IG/TR V/D/J/C records; normalized and ungapped nucleotide sequences; selected one source sequence per allele identifier; ${ANCHORED_MODIFICATION} joined selected coding IGH/TR constant exons; omitted membrane-only and untranslated constant exons; serialized as Swig-specific compressed JSON.`,
   },
   species,
 };
+// The fixed gap columns are the human grid: re-cut V regions on Cys23/Trp41
+// where IMGT gapped a record off it.
+for (const row of reanchorPackV(pack)) {
+  console.log(`${row.species}\t${row.locus}\tV=${row.alleles}\trepaired=${row.repaired}\ttransferred=${row.transferred}\tdropped=${row.dropped}`);
+}
 const json = `${JSON.stringify(pack)}\n`;
 const compressed = zlib.gzipSync(Buffer.from(json), { level: 9, mtime: 0 });
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });

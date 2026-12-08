@@ -1,6 +1,6 @@
 # Bundled IMGT/GENE-DB reference pack
 
-`imgt-202632-7-swig-0.7.json.gz` is a modified, compact derivative of the
+`imgt-202632-7-swig-0.8.json.gz` is a modified, compact derivative of the
 official [IMGT/GENE-DB reference sequences](https://www.imgt.org/download/GENE-DB/),
 release `202632-7`, retrieved on `2026-08-08`.
 
@@ -21,6 +21,17 @@ sequence per allele identifier, and joins selected coding IGH/TR constant
 exons. Membrane-only and untranslated constant exons are omitted. IMGT,
 Université de Montpellier, and CNRS do not endorse Swig or warrant this modified
 pack.
+
+V FWR/CDR coordinates are anchored on the conserved Cys23 and Trp41 (IMGT
+numbering), not read from the fixed human gap columns alone: where an IMGT
+record is gapped off the human grid (rhesus macaque IGHV/IGKV/IGLV, rat IGHV,
+mouse TRAV/TRDV, among others) FWR1 ends 12 nt after Cys23 and CDR1 6 nt before
+Trp41. `scripts/build-imgt-reference-pack.mjs` applies this while building;
+`scripts/reanchor-reference-pack.mjs` applied it to the `swig-0.7` pack to
+produce `swig-0.8` (2,238 V alleles re-cut, 137 taken from an annotated
+relative, 47 left without region coordinates). Reference FASTAs written by
+`swig-cli prepare-reference` before `swig-0.8` carry the shifted cuts and should
+be prepared again.
 
 Requested IMGT/GENE-DB citation:
 
