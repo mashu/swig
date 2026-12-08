@@ -76,10 +76,13 @@ jobs:
             label: macOS Intel
             artifact: swig-aligner-macos-x64
             binary: swig
-          - os: macos-15
-            label: macOS Apple silicon
-            artifact: swig-aligner-macos-arm64
-            binary: swig
+          # macOS Apple silicon is off for now: its runner is never assigned
+          # (macos-14 is retired, macos-15 jobs are cancelled waiting), and
+          # publish needs every job. Restore this entry once a runner works.
+#         - os: macos-15
+#           label: macOS Apple silicon
+#           artifact: swig-aligner-macos-arm64
+#           binary: swig
           - os: windows-latest
             label: Windows x86-64
             artifact: swig-aligner-windows-x64.exe
@@ -162,11 +165,14 @@ jobs:
             label: macOS Intel
             artifact: swig-cli-macos-x64
             aligner: swig-aligner-macos-x64
-          - os: macos-15
-            target: bun-darwin-arm64
-            label: macOS Apple silicon
-            artifact: swig-cli-macos-arm64
-            aligner: swig-aligner-macos-arm64
+          # macOS Apple silicon is off for now: its runner is never assigned
+          # (macos-14 is retired, macos-15 jobs are cancelled waiting), and
+          # publish needs every job. Restore this entry once a runner works.
+#         - os: macos-15
+#           target: bun-darwin-arm64
+#           label: macOS Apple silicon
+#           artifact: swig-cli-macos-arm64
+#           aligner: swig-aligner-macos-arm64
           - os: ubuntu-latest
             target: bun-windows-x64-baseline
             label: Windows x86-64
